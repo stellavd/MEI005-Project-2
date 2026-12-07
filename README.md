@@ -1,192 +1,155 @@
 # Characterisation and Suppression of Electromagnetic Interference in OPM-MEG
 
-**MEI005 – Medical Image Processing**
+**MEI005 – Medical Imaging Processing**
 
 ## Overview
 
-This project investigates environmental and instrumental electromagnetic interference in empty-room Optically Pumped Magnetometer Magnetoencephalography (OPM-MEG) recordings acquired using the BioMEGa system.
+The aim of this project is to characterise electromagnetic interference in empty-room OPM-MEG recordings acquired using the BioMEGa system and evaluate different spectral denoising methods.
 
-The aim is to characterise residual spectral interference following Homogeneous Field Correction (HFC), evaluate alternative spectral denoising techniques and identify an effective preprocessing workflow that balances interference suppression, signal preservation and computational efficiency.
+Four denoising approaches are implemented and compared in terms of interference suppression, off-target spectral changes, robustness and computational cost, in order to determine which method is more suitable for the given dataset.
 
 ## Dataset
 
-The dataset consists of empty-room OPM-MEG recordings acquired using 36 QuSpin triaxial sensors within a magnetically shielded room.
+The dataset consists of 17 empty-room recordings acquired within the BioMEGa magnetically shielded room using 36 QuSpin triaxial OPM sensors.
 
 | Parameter | Value |
 |---|---|
-| Recordings | 17 |
-| Sensors | 36 |
+| Number of recordings | 17 |
+| Number of sensors | 36 |
 | MEG channels per original recording | 108 |
 | Sensor axes | X, Y, Z |
 | Sampling frequency | 1200 Hz |
-| Total recording duration | Approximately 85 minutes |
+| Total recording duration | 85.18 minutes |
 | Data format | BIDS / FIF |
 
-The original dataset is not included in this repository.
+The dataset is not included in this repository. In order to run the code, the original dataset should be placed inside the `Data/` folder without changing its directory structure.
 
-## Project Objectives
+## Methodology
 
-- Dataset inventory and quality control.
-- Homogeneous Field Correction (HFC).
-- Spectral and temporal characterisation of residual electromagnetic interference.
-- Implementation of four spectral denoising approaches.
-- Comparative evaluation of interference suppression, spectral changes, robustness and computational cost.
-- Development of evidence-based preprocessing recommendations.
+### 1. Preprocessing
 
-## Processing Pipeline
+- Dataset inventory and examination of available metadata.
+- Identification and removal of bad channels.
+- Application of Homogeneous Field Correction (HFC).
 
-```text
-Raw OPM-MEG recordings
-          |
-          v
-   Quality Control
-          |
-          v
- Homogeneous Field Correction
-          |
-          v
-  Noise Characterisation
-          |
-          v
-  HFC-corrected baseline
-          |
-          +-- A. Spectrum Interpolation
-          |
-          +-- B. ZapLine
-          |
-          +-- C. ZapLine-plus Adaptation
-          |
-          +-- D. ZapLine + CleanLine
-          |
-          v
-  Comparative Evaluation
-          |
-          v
-  Recommended Workflow
-```
+### 2. Noise characterisation
 
-Each denoising branch uses the same HFC-corrected baseline independently.
+The HFC-corrected recordings are examined in the time and frequency domains using time series, Power Spectral Density (PSD) and spectrograms.
 
-## Denoising Methods
+Spectral peaks are identified and examined in terms of their frequency, power, bandwidth, persistence, harmonic relationships and variability across recordings, sensors and axes.
 
-### A. Spectrum Interpolation
+The main frequencies selected for the comparative evaluation are:
 
-Frequency-domain correction through interpolation of Fourier magnitudes within predefined frequency bands while retaining phase information.
+50, 100, 150, 200, 227, 250, 277, 300, 350, 450, 473 and 554 Hz.
 
-### B. ZapLine
+The presence of interference around 27 and 73 Hz is also investigated.
 
-Multichannel interference suppression using Denoising Source Separation (DSS), implemented through the Meegkit Python package.
+### 3. Spectral denoising methods
 
-Frequency-specific component selection was informed by preliminary parameter sensitivity experiments.
+Four independent processing branches are implemented using the same HFC-corrected recordings as the baseline.
 
-### C. ZapLine-plus Adaptation
+**Method A – Spectrum interpolation**
 
-A memory-efficient, blockwise adaptation incorporating adaptive frequency refinement, component selection and spectral quality assessment.
+Interpolation of Fourier magnitudes around the selected frequencies while retaining the original phase information.
 
-The adaptation was developed in response to computational and memory limitations encountered with the MNE-denoise implementation. It uses Meegkit for the underlying DSS calculations.
+**Method B – ZapLine**
 
-Fixed-duration blocks replace the original covariance-based adaptive segmentation. Consequently, this implementation is not an exact reproduction of the published ZapLine-plus algorithm.
+Removal of frequency-specific interference using Denoising Source Separation (DSS), implemented using the Meegkit Python package.
 
-### D. ZapLine Followed by CleanLine
+**Method C – Blockwise ZapLine-plus adaptation**
 
-Sequential application of ZapLine and CleanLine to investigate whether additional sinusoidal interference removal improves denoising performance.
+An adaptation of ZapLine-plus using automatic frequency refinement and component selection. Fixed-duration blocks are used instead of covariance-based adaptive segmentation due to computational and memory limitations.
 
-Implementation pending.
+**Method D – ZapLine followed by CleanLine-style fitting**
 
-## Target Frequencies
+Application of multitaper sinusoidal fitting following conventional ZapLine, using the `spectrum_fit` method provided by MNE-Python.
 
-The common benchmark frequencies were identified during the noise characterisation stage:
+Methods C and D are adaptations and not exact implementations of the original ZapLine-plus and CleanLine algorithms.
 
-```text
-50, 100, 150, 200, 227, 250,
-277, 300, 350, 450, 473, 554 Hz
-```
+### 4. Comparative evaluation
 
-Candidate interference components around 27 and 73 Hz were also investigated during the characterisation stage.
+The four methods are compared based on:
 
-## Evaluation Metrics
-
-The denoising methods are evaluated against the HFC-corrected baseline using:
-
-- Peak attenuation (dB).
-- Integrated frequency-band attenuation (dB).
+- Peak and integrated band attenuation.
 - Peak-to-background ratio.
-- Off-target spectral power changes.
-- Power Spectral Density (PSD).
-- Time-domain correlation.
-- Root Mean Square (RMS) signal differences.
-- Performance across recordings, sensors and sensor axes.
+- Off-target spectral changes.
+- Time-domain correlation and RMS differences.
+- Variability across recordings, sensors and axes.
+- Negative attenuation cases.
 - Computational runtime.
-- Parameter sensitivity and processing failures.
 
-## Repository Structure
+Statistical analysis is performed using the Friedman test and pairwise Wilcoxon signed-rank tests with Holm correction. Recordings are used as the statistical units.
+
+## Results
+
+All four denoising approaches were applied to the 17 recordings.
+
+| Metric | A | B | C | D |
+|---|---:|---:|---:|---:|
+| Peak attenuation (dB) | 13.47 | 4.97 | 7.75 | 14.51 |
+| Band attenuation (dB) | 8.27 | 3.42 | 5.06 | 13.82 |
+| Off-target power change (%) | -0.0103 | -2.47 | -3.36 | -2.47 |
+| Positive attenuation (%) | 99.97 | 87.41 | 92.76 | 99.86 |
+| Total denoising runtime (s) | 50.04 | 835.57 | 4209.12 | 2476.93 |
+
+Attenuation and off-target power changes are presented as medians of recording-level summaries. Positive attenuation percentages are calculated across all channel-frequency evaluations.
+
+Although Method D provides greater interference suppression, spectrum interpolation provides a better balance between attenuation, off-target spectral preservation and computational cost for the given dataset.
+
+## Repository structure
 
 ```text
 Project 2/
 ├── Data/
+│   └── README.md
 ├── src/
-│   ├── __init__.py
 │   ├── preprocessing.py
 │   ├── noise_characterisation.py
 │   ├── spectrum_interpolation.py
 │   ├── zapline.py
 │   ├── zapline_plus.py
-│   └── evaluation.py
-├── Results/
-│   ├── Preprocessing/
-│   ├── Noise_characterisation/
-│   ├── Spectrum_interpolation/
-│   ├── ZapLine/
-│   └── ZapLine_plus/
+│   ├── zapline_cleanline.py
+│   ├── evaluation.py
+│   └── comparison.py
 ├── main.py
+├── requirements.txt
 └── README.md
 ```
 
-## Software and Dependencies
+The `Results/` directory is generated automatically during execution.
 
-The project is implemented in Python using the following libraries:
+## Installation
 
-- NumPy
-- SciPy
-- pandas
-- Matplotlib
-- MNE-Python
-- Meegkit
-- MNE-denoise
+The project is implemented in Python.
 
-### Installation
-
-Create and activate a Python virtual environment:
+Create and activate a virtual environment:
 
 ```bash
 python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-Install the required packages:
+Install the required Python packages:
 
 ```bash
-python -m pip install numpy scipy pandas matplotlib mne
-python -m pip install meegkit==0.2.0 mne-denoise==0.0.1
+python -m pip install -r requirements.txt
 ```
 
-Software versions and processing parameters are recorded in the individual processing logs.
+## Execution
 
-## Usage
+Place the dataset inside the `Data/` folder.
 
-Place the BIDS dataset inside the `Data/` directory.
+The processing stages can be enabled or disabled through the corresponding variables in `main.py`.
 
-Processing stages can be enabled or disabled through the configuration variables in `main.py`.
+When `TEST_MODE = True`, only one recording is selected for testing. When `TEST_MODE = False`, all recordings are selected.
 
-Run the pipeline:
+Run the processing pipeline:
 
 ```bash
 python main.py
 ```
 
-Test mode allows individual recordings to be processed before executing the full dataset.
-
-For computationally demanding processing stages, CPU and memory restrictions are used on Linux:
+For the more computationally demanding methods, particularly the blockwise ZapLine-plus adaptation, the following command can be used on Linux to restrict CPU and memory usage:
 
 ```bash
 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
@@ -197,39 +160,40 @@ systemd-run --user --scope \
 python -u main.py
 ```
 
+Once all four denoising methods have been applied, run the comparative evaluation and statistical analysis:
+
+```bash
+python -m src.comparison
+```
+
 ## Outputs
 
-Processing stages generate:
+The results generated during execution include:
 
 - Processed FIF recordings.
-- CSV files containing quantitative evaluation metrics.
-- PSD and spectral comparison figures.
-- NumPy archives containing spectral data.
+- CSV files containing quantitative results.
+- PSD, time-series and spectrogram figures.
+- Comparative evaluation figures.
+- Statistical analysis results.
 - JSON processing logs containing parameters, software versions and runtime measurements.
-
-## Current Project Status
-
-- [x] Dataset inventory
-- [x] Quality control
-- [x] Homogeneous Field Correction
-- [x] Noise characterisation
-- [x] Spectrum interpolation
-- [x] ZapLine
-- [x] ZapLine parameter sensitivity analysis
-- [x] Blockwise ZapLine-plus adaptation
-- [ ] ZapLine-plus full-dataset evaluation (in progress)
-- [ ] ZapLine followed by CleanLine
-- [ ] Comparative evaluation
-- [ ] Statistical analysis
-- [ ] Final recommendations
-- [ ] Scientific report and presentation
 
 ## Limitations
 
-The dataset consists exclusively of empty-room recordings. Therefore, interference suppression can be evaluated directly, but preservation of neuronal activity cannot be established.
+As the dataset consists of empty-room recordings, the preservation of neuronal activity cannot be evaluated.
 
-Computational limitations have also influenced the implementation of the adaptive denoising approach. These limitations will be considered in the final comparative analysis.
+Furthermore, computational limitations influenced the implementation of Methods C and D. Differences in computational restrictions should also be taken into consideration when comparing the runtime of the methods.
 
----
+## References
 
-*This repository is currently under development as part of the MEI005 course.*
+1. Seymour et al. (2022). Interference suppression techniques for OPM-based MEG: Opportunities and challenges. *NeuroImage*, 247, 118834. https://doi.org/10.1016/j.neuroimage.2021.118834
+
+2. Tierney et al. (2021). Modelling optically pumped magnetometer interference in MEG as a spatially homogeneous magnetic field. *NeuroImage*, 244, 118484. https://doi.org/10.1016/j.neuroimage.2021.118484
+
+3. Leske & Dalal (2019). Reducing power line noise in EEG and MEG data via spectrum interpolation. *NeuroImage*, 189, 763–776. https://doi.org/10.1016/j.neuroimage.2019.01.026
+
+4. de Cheveigné (2020). ZapLine: A simple and effective method to remove power line artifacts. *NeuroImage*, 207, 116356. https://doi.org/10.1016/j.neuroimage.2019.116356
+
+5. Klug & Kloosterman (2022). Zapline-plus: A Zapline extension for automatic and adaptive removal of frequency-specific noise artifacts in M/EEG. *Human Brain Mapping*, 43, 2743–2758. https://doi.org/10.1002/hbm.25832
+
+
+MEI005 – Medical Imaging Processing
