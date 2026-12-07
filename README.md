@@ -195,8 +195,5 @@ Furthermore, computational limitations influenced the implementation of Methods 
 
 5. Klug & Kloosterman (2022). Zapline-plus: A Zapline extension for automatic and adaptive removal of frequency-specific noise artifacts in M/EEG. *Human Brain Mapping*, 43, 2743–2758. https://doi.org/10.1002/hbm.25832
 
-## Author
-
-Styliani Vasileiadou
 
 MEI005 – Medical Imaging Processing
