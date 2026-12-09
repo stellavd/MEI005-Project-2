@@ -1,126 +1,123 @@
 # Characterisation and Suppression of Electromagnetic Interference in OPM-MEG
 
-**MEI005 – Medical Imaging Processing**
+Medical Imaging Processing — MEI005  
+Academic Year 2026–2027
 
 ## Overview
 
-The aim of this project is to characterise electromagnetic interference in empty-room OPM-MEG recordings acquired using the BioMEGa system and evaluate different spectral denoising methods.
+This project investigates electromagnetic interference in empty-room
+Optically Pumped Magnetometer Magnetoencephalography (OPM-MEG)
+recordings acquired using the BioMEGa system.
 
-Four denoising approaches are implemented and compared in terms of interference suppression, off-target spectral changes, robustness and computational cost, in order to determine which method is more suitable for the given dataset.
+The aim is to characterise residual spectral interference following
+Homogeneous Field Correction (HFC), compare four spectral denoising
+approaches and recommend a preprocessing workflow that balances noise
+attenuation, spectral preservation and computational efficiency.
+
+The pipeline is implemented in Python using MNE-Python, NumPy, SciPy,
+pandas, Matplotlib, MNE-denoise and Meegkit.
 
 ## Dataset
 
-The dataset consists of 17 empty-room recordings acquired within the BioMEGa magnetically shielded room using 36 QuSpin triaxial OPM sensors.
+The supplied dataset contains empty-room recordings acquired within
+the BioMEGa magnetically shielded room.
 
 | Parameter | Value |
-|---|---|
-| Number of recordings | 17 |
-| Number of sensors | 36 |
-| MEG channels per original recording | 108 |
-| Sensor axes | X, Y, Z |
+|---|---:|
+| Recordings | 17 |
 | Sampling frequency | 1200 Hz |
-| Total recording duration | 85.18 minutes |
-| Data format | BIDS / FIF |
+| Triaxial OPM sensors | 36 |
+| Magnetometer channels | 108 |
+| Trigger channels | 16 |
+| Total channels | 124 |
+| Frequency resolution | 0.25 Hz |
 
-The dataset is not included in this repository. In order to run the code, the original dataset should be placed inside the `Data/` folder without changing its directory structure.
+The recordings are stored in FIF format with accompanying BIDS metadata.
 
-## Methodology
+The original dataset is not distributed with this repository.
+Users with authorised access to the dataset should place it inside
+the `Data/` directory, preserving its original folder structure.
 
-### 1. Preprocessing
+## Project Objectives
 
-- Dataset inventory and examination of available metadata.
-- Identification and removal of bad channels.
-- Application of Homogeneous Field Correction (HFC).
+1. Characterise the spectral and temporal properties of environmental
+   and instrumental noise.
+2. Implement four independent spectral denoising approaches following HFC.
+3. Compare their effectiveness, spectral distortion, robustness and
+   computational requirements.
+4. Recommend an evidence-based OPM-MEG preprocessing workflow.
 
-### 2. Noise characterisation
+## Processing Pipeline
 
-The HFC-corrected recordings are examined in the time and frequency domains using time series, Power Spectral Density (PSD) and spectrograms.
-
-Spectral peaks are identified and examined in terms of their frequency, power, bandwidth, persistence, harmonic relationships and variability across recordings, sensors and axes.
-
-The main frequencies selected for the comparative evaluation are:
-
-50, 100, 150, 200, 227, 250, 277, 300, 350, 450, 473 and 554 Hz.
-
-The presence of interference around 27 and 73 Hz is also investigated.
-
-### 3. Spectral denoising methods
-
-Four independent processing branches are implemented using the same HFC-corrected recordings as the baseline.
-
-**Method A – Spectrum interpolation**
-
-Interpolation of Fourier magnitudes around the selected frequencies while retaining the original phase information.
-
-**Method B – ZapLine**
-
-Removal of frequency-specific interference using Denoising Source Separation (DSS), implemented using the Meegkit Python package.
-
-**Method C – Blockwise ZapLine-plus adaptation**
-
-An adaptation of ZapLine-plus using automatic frequency refinement and component selection. Fixed-duration blocks are used instead of covariance-based adaptive segmentation due to computational and memory limitations.
-
-**Method D – ZapLine followed by CleanLine-style fitting**
-
-Application of multitaper sinusoidal fitting following conventional ZapLine, using the `spectrum_fit` method provided by MNE-Python.
-
-Methods C and D are adaptations and not exact implementations of the original ZapLine-plus and CleanLine algorithms.
-
-### 4. Comparative evaluation
-
-The four methods are compared based on:
-
-- Peak and integrated band attenuation.
-- Peak-to-background ratio.
-- Off-target spectral changes.
-- Time-domain correlation and RMS differences.
-- Variability across recordings, sensors and axes.
-- Negative attenuation cases.
-- Computational runtime.
-
-Statistical analysis is performed using the Friedman test and pairwise Wilcoxon signed-rank tests with Holm correction. Recordings are used as the statistical units.
-
-## Results
-
-All four denoising approaches were applied to the 17 recordings.
-
-| Metric | A | B | C | D |
-|---|---:|---:|---:|---:|
-| Peak attenuation (dB) | 13.47 | 4.97 | 7.75 | 14.51 |
-| Band attenuation (dB) | 8.27 | 3.42 | 5.06 | 13.82 |
-| Off-target power change (%) | -0.0103 | -2.47 | -3.36 | -2.47 |
-| Positive attenuation (%) | 99.97 | 87.41 | 92.76 | 99.86 |
-| Total denoising runtime (s) | 50.04 | 835.57 | 4209.12 | 2476.93 |
-
-Attenuation and off-target power changes are presented as medians of recording-level summaries. Positive attenuation percentages are calculated across all channel-frequency evaluations.
-
-Although Method D provides greater interference suppression, spectrum interpolation provides a better balance between attenuation, off-target spectral preservation and computational cost for the given dataset.
-
-## Repository structure
-
-```text
-Project 2/
-├── Data/
-│   └── README.md
-├── src/
-│   ├── preprocessing.py
-│   ├── noise_characterisation.py
-│   ├── spectrum_interpolation.py
-│   ├── zapline.py
-│   ├── zapline_plus.py
-│   ├── zapline_cleanline.py
-│   ├── evaluation.py
-│   └── comparison.py
-├── main.py
-├── requirements.txt
-└── README.md
+```mermaid
+flowchart TD
+    A[Raw OPM-MEG recordings] --> B[Quality control]
+    B --> C[Homogeneous Field Correction]
+    C --> D[Residual noise characterisation]
+    D --> E[Spectrum interpolation]
+    D --> F[ZapLine]
+    D --> G[Blockwise ZapLine-plus]
+    D --> H[ZapLine followed by CleanLine-style correction]
+    E --> I[Comparative evaluation]
+    F --> I
+    G --> I
+    H --> I
+    I --> J[Parameter sensitivity analysis]
+    J --> K[Optimised configuration comparison]
+    K --> L[Recommended preprocessing workflow]
 ```
 
-The `Results/` directory is generated automatically during execution.
+All four denoising branches are evaluated relative to the same
+HFC-corrected baseline.
+
+## Repository Structure
+
+```text
+.
+├── main.py
+├── README.md
+├── requirements.txt
+├── .gitignore
+├── Data/
+├── results/
+└── src/
+    ├── __init__.py
+    ├── config.py
+    ├── data_loading.py
+    ├── preprocessing.py
+    ├── spectral_analysis.py
+    ├── visualization.py
+    ├── spectrum_interpolation.py
+    ├── zapline.py
+    ├── zapline_plus.py
+    ├── zapline_cleanline.py
+    ├── boundary_analysis.py
+    ├── evaluation.py
+    ├── sensitivity_analysis.py
+    └── optimized_comparison.py
+```
+
+### Source Modules
+
+| Module | Description |
+|---|---|
+| `config.py` | Paths and analysis parameters |
+| `data_loading.py` | FIF loading and recording metadata |
+| `preprocessing.py` | Bad-channel detection and HFC |
+| `spectral_analysis.py` | PSD, peak detection, harmonics and temporal persistence |
+| `visualization.py` | Noise characterisation figures |
+| `spectrum_interpolation.py` | FFT-based spectrum interpolation |
+| `zapline.py` | Standard ZapLine implementation |
+| `zapline_plus.py` | Memory-conscious blockwise ZapLine-plus adaptation |
+| `zapline_cleanline.py` | ZapLine followed by multitaper spectrum fitting |
+| `boundary_analysis.py` | Validation of blockwise processing boundaries |
+| `evaluation.py` | Common evaluation and statistical comparisons |
+| `sensitivity_analysis.py` | Denoising parameter sensitivity experiments |
+| `optimized_comparison.py` | Full-dataset validation of improved configurations |
 
 ## Installation
 
-The project is implemented in Python.
+Python 3.12 was used during development.
 
 Create and activate a virtual environment:
 
@@ -129,27 +126,126 @@ python3 -m venv .venv
 source .venv/bin/activate
 ```
 
-Install the required Python packages:
+Install the required dependencies:
 
 ```bash
+python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ```
 
-## Execution
+The exact installed software versions are documented in
+`requirements.txt` and the generated processing logs.
 
-Place the dataset inside the `Data/` folder.
+## Usage
 
-The processing stages can be enabled or disabled through the corresponding variables in `main.py`.
+Run all commands from the repository root.
 
-When `TEST_MODE = True`, only one recording is selected for testing. When `TEST_MODE = False`, all recordings are selected.
-
-Run the processing pipeline:
+Display the available processing options:
 
 ```bash
-python main.py
+python main.py --help
 ```
 
-For the more computationally demanding methods, particularly the blockwise ZapLine-plus adaptation, the following command can be used on Linux to restrict CPU and memory usage:
+### Objective 1: Noise Characterisation
+
+```bash
+python main.py --stage preprocessing
+```
+
+This stage performs:
+
+- Recording inventory and metadata extraction.
+- Axis-specific automatic bad-channel detection.
+- First-order homogeneous field correction.
+- Welch power spectral density estimation.
+- Spectral peak identification and bandwidth estimation.
+- Investigation of candidate frequencies near 27 and 73 Hz.
+- Harmonic relationship analysis.
+- Temporal persistence and sensor-level noise analysis.
+
+The HFC-corrected recordings are saved and used as the common
+baseline for subsequent denoising.
+
+### Objective 2: Spectral Denoising
+
+Run each denoising method independently:
+
+```bash
+python main.py --method interpolation
+python main.py --method zapline
+python main.py --method zapline_plus
+python main.py --method zapline_cleanline
+```
+
+Alternatively, execute all four methods:
+
+```bash
+python main.py --method all
+```
+
+The combined ZapLine and CleanLine-style method requires the
+standard ZapLine results to be available first.
+
+### Denoising Configurations
+
+| Method | Initial configuration |
+|---|---|
+| Spectrum interpolation | ±1 Hz interpolation bandwidth |
+| ZapLine | One component per target frequency |
+| Blockwise ZapLine-plus | 60-second blocks, five-second context, maximum five components |
+| ZapLine + CleanLine | Four-second fitting window, 2 Hz multitaper bandwidth |
+
+Common target frequencies:
+
+- 50 Hz
+- 150 Hz
+- 227 Hz
+- 250 Hz
+- 277 Hz
+- 350 Hz
+- 450 Hz
+
+An additional 204 Hz interference component is targeted in the
+recording containing particularly strong interference at that frequency.
+
+The candidate frequencies of 27 and 73 Hz are investigated during
+noise characterisation but are not automatically removed from
+every recording.
+
+### Blockwise ZapLine-plus
+
+Full-recording adaptive processing presented substantial memory
+requirements during development.
+
+To maintain the original 1200 Hz sampling frequency, a blockwise
+adaptation was implemented using:
+
+- Fixed 60-second processing blocks.
+- Five seconds of temporal context on either side, where available.
+- Adaptive frequency refinement.
+- Adaptive component selection.
+- Spatial rank correction following HFC.
+- Meegkit DSS and MNE-denoise spectral quality assurance.
+- Disk-backed working data to reduce memory pressure.
+
+Only the central portion of each processed block is retained.
+
+This implementation replaces the original covariance-based adaptive
+segmentation with fixed-duration segmentation and is therefore
+an adaptation rather than an exact reproduction of ZapLine-plus.
+
+Boundary validation can be performed using:
+
+```bash
+python main.py --stage boundary
+```
+
+### Resource Restrictions
+
+ZapLine-plus is computationally demanding.
+
+On Linux systems supporting systemd user scopes, the following
+command can be used to restrict memory and CPU consumption:
 
 ```bash
 OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2 MKL_NUM_THREADS=2 \
@@ -157,43 +253,248 @@ systemd-run --user --scope \
 -p MemoryMax=7G \
 -p MemorySwapMax=0 \
 -p CPUQuota=200% \
-python -u main.py
+python -u main.py --method zapline_plus
 ```
 
-Once all four denoising methods have been applied, run the comparative evaluation and statistical analysis:
+The resource limits should be adjusted according to the available
+system memory and hardware.
+
+The memory limit is a hard restriction and may terminate processing
+if exceeded. Successfully completed ZapLine-plus recordings are
+retained and can be skipped when restarting an interrupted run.
+
+### Objective 3: Comparative Evaluation
+
+After completing all four denoising methods, run:
 
 ```bash
-python -m src.comparison
+python main.py --stage evaluation
 ```
 
-## Outputs
+The evaluation includes:
 
-The results generated during execution include:
+- Target-band attenuation.
+- Residual peak-to-background ratios.
+- Potential overcorrection.
+- Off-target spectral changes.
+- Neighbouring frequency changes.
+- Time-domain RMS differences and correlation.
+- Variability across recordings, sensors and axes.
+- Computational runtime.
+- Friedman and paired Wilcoxon statistical tests.
+- Holm correction for multiple comparisons.
 
-- Processed FIF recordings.
-- CSV files containing quantitative results.
-- PSD, time-series and spectrogram figures.
-- Comparative evaluation figures.
-- Statistical analysis results.
-- JSON processing logs containing parameters, software versions and runtime measurements.
+Recordings are used as the statistical units rather than
+individual channels or overlapping temporal windows.
 
-## Limitations
+### Parameter Sensitivity
 
-As the dataset consists of empty-room recordings, the preservation of neuronal activity cannot be evaluated.
+```bash
+python main.py --stage sensitivity
+```
 
-Furthermore, computational limitations influenced the implementation of Methods C and D. Differences in computational restrictions should also be taken into consideration when comparing the runtime of the methods.
+The sensitivity analysis investigates:
+
+| Method | Parameters investigated |
+|---|---|
+| Spectrum interpolation | ±0.5, ±1.0 and ±1.5 Hz |
+| ZapLine | One, two and three components |
+| Blockwise ZapLine-plus | 30- and 60-second blocks |
+| ZapLine + CleanLine | Two-, four- and eight-second windows |
+
+Three selected recordings are used for most sensitivity experiments.
+Due to its computational requirements, ZapLine-plus block duration
+is investigated using one representative recording.
+
+### Optimised Configuration Comparison
+
+```bash
+python main.py --stage optimized
+```
+
+The following configurations are additionally evaluated across
+all 17 recordings:
+
+- Spectrum interpolation with a ±0.5 Hz correction bandwidth.
+- ZapLine with two components per target frequency.
+
+The supplementary experiments do not overwrite the original
+four-method comparison.
+
+### Complete Pipeline
+
+To reproduce all stages from the original dataset:
+
+```bash
+python main.py --stage all
+```
+
+This command requires an empty or nonexistent `results/` directory
+to prevent mixing existing and newly generated results.
+
+The complete pipeline is computationally demanding. Resource
+restrictions are recommended on memory-limited systems.
+
+## Main Results
+
+### Noise Characterisation
+
+Persistent narrowband interference was observed following HFC.
+
+The most prominent recurring interference components included
+50 Hz, 150 Hz, 227 Hz, 250 Hz, 277 Hz, 350 Hz and 450 Hz.
+
+The 277 Hz component was particularly prominent across recordings.
+
+The candidate interference frequencies near 27 and 73 Hz were not
+consistently detected in the aggregated spectra, although localised
+features were observed at the individual channel level.
+
+### Comparative Evaluation
+
+| Method | Median attenuation (dB) | Off-target change (dB) | Potential overcorrection (%) | Mean runtime (s) |
+|---|---:|---:|---:|---:|
+| Spectrum interpolation | 12.63 | 0.0044 | 9.92 | 2.22 |
+| ZapLine | 4.31 | 0.1720 | 0.00 | 11.97 |
+| Blockwise ZapLine-plus | 12.89 | 0.7266 | 0.00 | 355.42 |
+| ZapLine + CleanLine | 17.88 | 0.1744 | 52.51 | 57.02 |
+
+The spectral metrics represent medians of recording-level summaries.
+
+Potential overcorrection is defined for this analysis as target-band
+power falling more than 3 dB below its estimated local spectral
+background.
+
+Runtime measurements are descriptive because the methods were
+executed under different computational restrictions.
+
+### Supplementary Optimised Configurations
+
+| Configuration | Attenuation (dB) | Off-target change (dB) | Potential overcorrection (%) |
+|---|---:|---:|---:|
+| Spectrum interpolation ±0.5 Hz | 12.08 | 0.0044 | 0.00 |
+| ZapLine, two components | 11.70 | 0.3767 | 0.00 |
+
+Reducing the spectrum interpolation bandwidth substantially
+reduced potential overcorrection while retaining strong attenuation
+and minimal off-target spectral changes.
+
+Increasing the ZapLine component count improved targeted attenuation
+but also increased unintended spectral changes.
+
+A zero median overcorrection percentage does not imply that every
+individual channel-frequency measurement was free of overcorrection.
+
+## Recommended Preprocessing Workflow
+
+Based on the investigated dataset and tested configurations, spectrum
+interpolation with a ±0.5 Hz correction bandwidth provides the
+preferred balance between noise attenuation, spectral selectivity
+and computational efficiency.
+
+```mermaid
+flowchart TD
+    A[Raw OPM-MEG recording] --> B[Quality control]
+    B --> C[Homogeneous Field Correction]
+    C --> D[Residual peak identification]
+    D --> E[Targeted spectrum interpolation]
+    E --> F[Final spectral and temporal quality control]
+```
+
+This recommendation is specific to the investigated empty-room
+recordings and should not be considered universally optimal for
+all OPM-MEG datasets.
+
+## Generated Results
+
+The pipeline generates CSV tables, PNG figures, processed FIF
+recordings and JSON processing logs.
+
+```text
+results/
+├── recording_inventory.csv
+├── channels.csv
+├── noise_peaks.csv
+├── noise_measurements.csv
+├── noise_summary.csv
+├── channel_summary.csv
+├── harmonics.csv
+├── processing_log.json
+├── denoising/
+│   ├── interpolation/
+│   ├── zapline/
+│   ├── zapline_plus/
+│   └── zapline_cleanline/
+├── boundary_analysis/
+├── evaluation/
+├── sensitivity_analysis/
+└── optimized_comparison/
+```
+
+Generated recordings and local results are excluded from Git
+version control due to their size and dataset access considerations.
+
+## Methodological Limitations
+
+- Empty-room recordings do not contain neuronal activity, so
+  neuronal signal preservation cannot be directly established.
+- Automatic bad-channel identification requires visual validation.
+- The blockwise ZapLine-plus implementation replaces the original
+  adaptive segmentation with fixed-duration blocks.
+- Boundary validation found no substantial evidence of systematic
+  artefacts, but does not establish equivalence to full-recording
+  ZapLine-plus.
+- The CleanLine-style correction uses MNE multitaper spectrum fitting
+  rather than the original MATLAB CleanLine implementation.
+- Additional harmonic suppression may occur outside explicitly
+  selected target frequency bands.
+- The overcorrection threshold is an operational diagnostic criterion.
+- Runtime comparisons are affected by different resource restrictions.
+- Optimised parameters were selected and evaluated within the same
+  dataset rather than validated using an independent dataset.
 
 ## References
 
-1. Seymour et al. (2022). Interference suppression techniques for OPM-based MEG: Opportunities and challenges. *NeuroImage*, 247, 118834. https://doi.org/10.1016/j.neuroimage.2021.118834
+### Technical Resources
 
-2. Tierney et al. (2021). Modelling optically pumped magnetometer interference in MEG as a spatially homogeneous magnetic field. *NeuroImage*, 244, 118484. https://doi.org/10.1016/j.neuroimage.2021.118484
+- [MNE-Python: OPM-MEG preprocessing tutorial](https://mne.tools/stable/auto_tutorials/preprocessing/80_opm_processing.html)
+- [MNE-Python documentation](https://mne.tools/)
+- [MNE-denoise](https://pypi.org/project/mne-denoise/)
+- [Meegkit](https://pypi.org/project/meegkit/)
 
-3. Leske & Dalal (2019). Reducing power line noise in EEG and MEG data via spectrum interpolation. *NeuroImage*, 189, 763–776. https://doi.org/10.1016/j.neuroimage.2019.01.026
+### Scientific Literature
 
-4. de Cheveigné (2020). ZapLine: A simple and effective method to remove power line artifacts. *NeuroImage*, 207, 116356. https://doi.org/10.1016/j.neuroimage.2019.116356
+1. Seymour, R. A., et al. (2022). Interference suppression
+   techniques for OPM-based MEG: Opportunities and challenges.
+   NeuroImage, 247, 118834.
+   https://doi.org/10.1016/j.neuroimage.2021.118834
 
-5. Klug & Kloosterman (2022). Zapline-plus: A Zapline extension for automatic and adaptive removal of frequency-specific noise artifacts in M/EEG. *Human Brain Mapping*, 43, 2743–2758. https://doi.org/10.1002/hbm.25832
+2. Tierney, T. M., et al. (2021). Modelling optically pumped
+   magnetometer interference in MEG as a spatially homogeneous
+   magnetic field. NeuroImage, 244, 118484.
+   https://doi.org/10.1016/j.neuroimage.2021.118484
+
+3. Leske, S., & Dalal, S. S. (2019). Reducing power line noise
+   in EEG and MEG data via spectrum interpolation.
+   NeuroImage, 189, 763–776.
+   https://doi.org/10.1016/j.neuroimage.2019.01.026
+
+4. de Cheveigné, A. (2020). ZapLine: A simple and effective
+   method to remove power line artifacts.
+   NeuroImage, 207, 116356.
+   https://doi.org/10.1016/j.neuroimage.2019.116356
+
+5. Klug, M., & Kloosterman, N. A. (2022). Zapline-plus:
+   A Zapline extension for automatic and adaptive removal of
+   frequency-specific noise artifacts in M/EEG.
+   Human Brain Mapping, 43, 2743–2758.
+   https://doi.org/10.1002/hbm.25832
+
+6. Miyakoshi, M., et al. (2021). Can We Push the
+   "Quasi-Perfect Artifact Rejection" Even Closer to Perfection?
+   Frontiers in Neuroinformatics, 14, 597079.
+   https://doi.org/10.3389/fninf.2020.597079
 
 
-MEI005 – Medical Imaging Processing
+Developed as part of the Medical Imaging Processing course (MEI005),
+academic year 2026–2027.
