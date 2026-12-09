@@ -77,9 +77,7 @@ HFC-corrected baseline.
 ├── main.py
 ├── README.md
 ├── requirements.txt
-├── .gitignore
 ├── Data/
-├── results/
 └── src/
     ├── __init__.py
     ├── config.py
