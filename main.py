@@ -1,262 +1,497 @@
-from pathlib import Path
-import time
+import argparse
+import importlib
 import json
+import sys
+import platform
 
-from src.preprocessing import (
+from time import perf_counter
+from importlib.metadata import version
+
+import pandas as pd
+
+from src import config
+
+from src.config import (
+    DATA_DIR,
+    RESULTS_DIR,
+    REPRESENTATIVE_SUBJECT
+)
+
+from src.data_loading import (
     find_recordings,
-    create_inventory,
-    preprocess_recording
+    load_recording,
+    channel_information,
+    get_metadata
 )
 
-from src.noise_characterisation import (
-    characterise_noise,
-    summarise_dataset
+from src.preprocessing import run_qc, apply_hfc
+
+from src.spectral_analysis import (
+    compute_psd,
+    analyze_noise,
+    find_harmonics,
+    summarize_results
 )
 
-from src.spectrum_interpolation import run_spectrum_interpolation
-from src.zapline import run_zapline
-from src.zapline_plus import run_zapline_plus
+from src.visualization import (
+    plot_timeseries,
+    plot_psds,
+    plot_shielding,
+    plot_spectrograms,
+    plot_channel_distribution,
+    plot_bad_channels,
+    plot_summary
+)
 
 
-# -------------------- Paths --------------------
+# ============================================================
+# OBJECTIVE 1: NOISE CHARACTERISATION AND HFC
+# ============================================================
 
-BASE_DIR = Path(__file__).resolve().parent
-DATA_DIR = BASE_DIR / "Data"
-RESULTS_DIR = BASE_DIR / "Results"
+def run_preprocessing():
 
-PREPROCESSING_DIR = RESULTS_DIR / "Preprocessing"
-NOISE_DIR = RESULTS_DIR / "Noise_characterisation"
-INTERPOLATION_DIR = RESULTS_DIR / "Spectrum_interpolation"
-ZAPLINE_DIR = RESULTS_DIR / "ZapLine"
-ZAPLINE_PLUS_DIR = RESULTS_DIR / "ZapLine_plus"
+    start = perf_counter()
+
+    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
+
+    files = find_recordings(DATA_DIR)
+
+    if not files:
+        raise FileNotFoundError(
+            f"No recordings found in {DATA_DIR}"
+        )
+
+    print(f"Found {len(files)} recordings.")
+
+    inventory = []
+    all_channels = []
+    all_peaks = []
+    all_measurements = []
+    all_harmonics = []
+
+    # Save our software versions and processing parameters
+    # so someone else can reproduce the same analysis.
+    log = {
+        "python": sys.version,
+        "platform": platform.platform(),
+
+        "versions": {
+            package: version(package)
+            for package in [
+                "mne", "numpy", "scipy",
+                "pandas", "matplotlib"
+            ]
+        },
+
+        "parameters": {
+            name: getattr(config, name)
+            for name in dir(config)
+            if name.isupper()
+        },
+
+        "recordings": [
+            str(path.relative_to(DATA_DIR))
+            for path in files
+        ],
+
+        "completed_recordings": []
+    }
+
+    log_path = RESULTS_DIR / "processing_log.json"
+
+    with open(log_path, "w", encoding="utf-8") as file:
+        json.dump(log, file, indent=4, default=str)
+
+    for i, path in enumerate(files, start=1):
+
+        name = path.stem
+
+        print("\n" + "=" * 60)
+        print(f"Recording {i}/{len(files)}: {name}")
+        print("=" * 60)
+
+        output_dir = RESULTS_DIR / name
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        # Load the original empty-room recording and identify
+        # unusual channels before applying spatial correction.
+        raw = load_recording(path)
+        raw = run_qc(raw)
+
+        inventory.append(get_metadata(raw, path))
+
+        channels = channel_information(raw)
+        channels["recording"] = name
+        all_channels.append(channels)
+
+        # Only generate QC figures when channels are flagged.
+        plot_bad_channels(
+            raw,
+            output_dir / "bad_channel_qc.png"
+        )
+
+        # Apply HFC using the approach from the MNE OPM tutorial.
+        # We calculate the PSD before and after to see what
+        # interference was removed by the spatial correction.
+        print("Applying HFC")
+
+        psd_before = compute_psd(raw)
+
+        raw_hfc = apply_hfc(raw)
+        psd_after = compute_psd(raw_hfc)
+
+        if psd_before.ch_names != psd_after.ch_names:
+            raise ValueError("PSD channel mismatch after HFC.")
+
+        # The remaining interference after HFC is what we want
+        # to investigate and remove using the four methods.
+        print("Analyzing residual noise")
+
+        peaks, measurements, times, freqs, spectra = (
+            analyze_noise(raw_hfc, psd_after)
+        )
+
+        harmonics = find_harmonics(peaks)
+
+        for table in [peaks, measurements, harmonics]:
+            table["recording"] = name
+
+        all_peaks.append(peaks)
+        all_measurements.append(measurements)
+        all_harmonics.append(harmonics)
+
+        # All recordings are analysed numerically, but we only
+        # need detailed figures from a representative recording.
+        if REPRESENTATIVE_SUBJECT in name:
+
+            plot_timeseries(
+                raw,
+                raw_hfc,
+                output_dir / "timeseries.png"
+            )
+
+            plot_psds(
+                psd_before,
+                psd_after,
+                output_dir / "psd_comparison.png"
+            )
+
+            plot_shielding(
+                psd_before,
+                psd_after,
+                output_dir / "shielding.png"
+            )
+
+            plot_spectrograms(
+                times,
+                freqs,
+                spectra,
+                output_dir / "spectrogram.png"
+            )
+
+            plot_channel_distribution(
+                measurements,
+                output_dir / "channel_distribution.png"
+            )
+
+        # Save the common baseline for the denoising methods.
+        # This avoids repeating HFC every time we test a method.
+        raw_hfc.save(
+            output_dir / "hfc_raw.fif",
+            overwrite=True
+        )
+
+        strongest = peaks[
+            (peaks["level"] == "group")
+            & (peaks["name"] == "All")
+        ].sort_values(
+            "prominence_db",
+            ascending=False
+        )
+
+        print("\nStrongest residual peaks:")
+
+        print(strongest[[
+            "frequency_hz",
+            "psd_fT2_per_Hz",
+            "prominence_db",
+            "width_hz"
+        ]].head(10).to_string(index=False))
+
+        # The assignment specifically asks us to investigate
+        # whether interference is present around 27 and 73 Hz.
+        candidates = measurements[
+            (measurements["level"] == "group")
+            & (measurements["name"] == "All")
+            & measurements["target_hz"].isin([27, 73])
+        ]
+
+        print("\nCandidate frequencies:")
+
+        print(candidates[[
+            "target_hz",
+            "observed_hz",
+            "peak_to_background_db",
+            "detected",
+            "persistence_percent"
+        ]].to_string(index=False))
+
+        log["completed_recordings"].append(name)
+
+        with open(log_path, "w", encoding="utf-8") as file:
+            json.dump(log, file, indent=4, default=str)
+
+        raw.close()
+        raw_hfc.close()
+
+        # Release large recordings before loading the next one.
+        del raw, raw_hfc, psd_before, psd_after, spectra
+
+        print(f"\nCompleted: {name}")
+
+    # Combine the recordings into shared result tables instead
+    # of creating hundreds of separate CSV files.
+    inventory = pd.DataFrame(inventory)
+    channels = pd.concat(all_channels, ignore_index=True)
+    peaks = pd.concat(all_peaks, ignore_index=True)
+
+    measurements = pd.concat(
+        all_measurements, ignore_index=True
+    )
+
+    harmonics = pd.concat(
+        all_harmonics, ignore_index=True
+    )
+
+    tables = {
+        "recording_inventory.csv": inventory,
+        "channels.csv": channels,
+        "noise_peaks.csv": peaks,
+        "noise_measurements.csv": measurements,
+        "harmonics.csv": harmonics
+    }
+
+    for filename, table in tables.items():
+
+        table.to_csv(
+            RESULTS_DIR / filename,
+            index=False
+        )
+
+    # Summarise how often peaks occur and how stable they
+    # are across all recordings.
+    summary = summarize_results(measurements)
+
+    summary.to_csv(
+        RESULTS_DIR / "noise_summary.csv",
+        index=False
+    )
+
+    # Examine the distribution of interference across X, Y
+    # and Z channels within each recording.
+    channel_summary = measurements[
+        measurements["level"] == "channel"
+    ].groupby([
+        "recording", "axis", "target_hz"
+    ]).agg(
+        channels_evaluated=("name", "nunique"),
+        channels_detected=("detected", "sum"),
+        median_ratio_db=("peak_to_background_db", "median"),
+        median_persistence_percent=("persistence_percent", "median")
+    ).reset_index()
+
+    channel_summary["detection_percent"] = (
+        100
+        * channel_summary["channels_detected"]
+        / channel_summary["channels_evaluated"]
+    )
+
+    channel_summary.to_csv(
+        RESULTS_DIR / "channel_summary.csv",
+        index=False
+    )
+
+    plot_summary(summary, RESULTS_DIR)
+
+    log["runtime_sec"] = perf_counter() - start
+
+    with open(log_path, "w", encoding="utf-8") as file:
+        json.dump(log, file, indent=4, default=str)
+
+    print("\nNoise characterisation completed.")
+    print(f"Results saved in: {RESULTS_DIR}")
+    print(f"Runtime: {log['runtime_sec'] / 60:.2f} minutes")
 
 
-# -------------------- Settings --------------------
+# ============================================================
+# OBJECTIVES 2 AND 3: DENOISING AND EVALUATION
+# ============================================================
 
-TEST_MODE = False
+# Each method has its own script and main() function.
+# We import modules only when needed, so running preprocessing
+# does not require loading all denoising libraries.
+MODULES = {
+    "interpolation": "src.spectrum_interpolation",
+    "zapline": "src.zapline",
+    "zapline_plus": "src.zapline_plus",
+    "zapline_cleanline": "src.zapline_cleanline",
+    "boundary": "src.boundary_analysis",
+    "evaluation": "src.evaluation",
+    "sensitivity": "src.sensitivity_analysis",
+    "optimized": "src.optimized_comparison"
+}
 
-RUN_INVENTORY = False
-RUN_PREPROCESSING = False
-RUN_NOISE_CHARACTERISATION = False
 
-RUN_SPECTRUM_INTERPOLATION = False
-RUN_ZAPLINE = False
-RUN_ZAPLINE_PLUS = True
-
-QC_Z_THRESHOLD = 5.0
-
-TARGET_FREQUENCIES = [
-    50, 100, 150, 200, 227, 250,
-    277, 300, 350, 450, 473, 554
+# The order matters: all four methods start from HFC,
+# except the combined method, which also needs ZapLine.
+PIPELINE_ORDER = [
+    "preprocessing",
+    "interpolation",
+    "zapline",
+    "zapline_plus",
+    "zapline_cleanline",
+    "boundary",
+    "evaluation",
+    "sensitivity",
+    "optimized"
 ]
 
 
-# -------------------- QC decisions --------------------
+def run_stage(stage):
 
-MANUAL_BAD_CHANNELS = {
-    "03089": ["AFz 59 X", "AFz 59 Y", "AFz 59 Z"],
-    "03107": ["Pz 5D X", "Pz 5D Y", "Pz 5D Z"]
-}
+    print("\n" + "=" * 70)
+    print(f"PIPELINE STAGE: {stage.upper()}")
+    print("=" * 70)
 
-REVIEWED_GOOD_CHANNELS = {
-    "03090": [
-        "AFz 59 Y", "AFz 59 X"
-    ],
-    "03093": [
-        "Fpz 63 X", "FCz 5E Z", "Cz 5C Z",
-        "Oz 5S Z", "Oz 5S X", "Iz 62 X"
-    ],
-    "03094": [
-        "F7 55 Z", "F7 55 Y", "F7 55 X",
-        "Oz 5S Z", "Oz 5S Y", "Oz 5S X"
-    ],
-    "03097": [
-        "Oz 5S Z", "Oz 5S Y", "Oz 5S X"
-    ],
-    "03098": [
-        "O4 5U Z", "O4 5U Y", "O4 5U X"
-    ],
-    "03104": [
-        "C2 5Z Y", "O4 5U Z",
-        "O4 5U Y", "O4 5U X"
-    ],
-    "03105": [
-        "O4 5U Y", "O4 5U X",
-        "Oz 5S Z", "Oz 5S Y", "Oz 5S X"
-    ],
-    "03106": [
-        "F7 5S X", "P9 5L Z"
-    ],
-    "03107": [
-        "O9 5E Z", "O9 5E X"
-    ],
-    "03108": [
-        "P9 5L Z"
-    ],
-    "03109": [
-        "F7 5S Z", "F7 5S Y", "F7 5S X",
-        "O3 5G X",
-        "O9 5E Z", "O9 5E Y", "O9 5E X",
-        "T3 5R Z", "T3 5R Y", "T3 5R X",
-        "T9 5Q Z", "T9 5Q X",
-        "T11 5P X"
-    ]
-}
+    start = perf_counter()
 
+    if stage == "preprocessing":
 
-# -------------------- QC verification --------------------
+        run_preprocessing()
 
-def verify_qc(path, recording_id):
+    else:
 
-    log_path = (
-        PREPROCESSING_DIR / path.stem
-        / "preprocessing_log.json"
-    )
-
-    with open(log_path, encoding="utf-8") as file:
-        log = json.load(file)
-
-    expected_bads = set(
-        MANUAL_BAD_CHANNELS.get(recording_id, [])
-    )
-
-    if set(log["Manual_bad_channels"]) != expected_bads:
-
-        raise RuntimeError(
-            f"Bad-channel settings changed for {recording_id}. "
-            "Enable RUN_PREPROCESSING first."
+        # All later stages depend on the HFC baseline and
+        # recording inventory produced during preprocessing.
+        inventory_path = (
+            RESULTS_DIR / "recording_inventory.csv"
         )
 
-    flagged = set(log["Channels_requiring_review"])
-    accepted = set(REVIEWED_GOOD_CHANNELS.get(recording_id, []))
-    unresolved = flagged - accepted
+        if not inventory_path.exists():
 
-    if unresolved:
+            raise FileNotFoundError(
+                "Preprocessing results were not found. "
+                "Run python main.py --stage preprocessing first."
+            )
 
-        raise RuntimeError(
-            f"Unreviewed channels in {recording_id}: "
-            f"{sorted(unresolved)}"
+        module = importlib.import_module(
+            MODULES[stage]
         )
 
-    log["Reviewed_retained_channels"] = sorted(flagged & accepted)
-    log["Unresolved_QC_channels"] = []
-    log["QC_review_pending"] = False
-    log["Baseline_status"] = "QC reviewed"
-
-    with open(log_path, "w", encoding="utf-8") as file:
-        json.dump(log, file, indent=4)
+        module.main()
 
     print(
-        f"QC verified: {recording_id} | "
-        f"{log['Remaining_MEG_channels']} retained channels"
+        f"\nStage completed in "
+        f"{(perf_counter() - start) / 60:.2f} minutes."
     )
 
 
-# -------------------- Main pipeline --------------------
+# ============================================================
+# COMMAND-LINE INTERFACE
+# ============================================================
 
 def main():
 
-    start = time.perf_counter()
+    parser = argparse.ArgumentParser(
+        description=(
+            "OPM-MEG spectral noise characterisation "
+            "and denoising comparison pipeline."
+        )
+    )
 
-    print("=" * 60)
-    print("BioMEGa OPM-MEG Noise Analysis Pipeline")
-    print("=" * 60)
+    parser.add_argument(
+        "--stage",
+        choices=PIPELINE_ORDER + ["denoising", "all"],
+        help="Choose which part of the project to run."
+    )
 
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    recordings = find_recordings(DATA_DIR)
+    parser.add_argument(
+        "--method",
+        choices=[
+            "interpolation",
+            "zapline",
+            "zapline_plus",
+            "zapline_cleanline",
+            "all"
+        ],
+        help="Run a specific denoising method."
+    )
 
-    # Stage 1: Dataset inventory.
-    if RUN_INVENTORY:
+    args = parser.parse_args()
 
-        inventory = create_inventory(recordings, RESULTS_DIR)
+    # With no arguments, show instructions rather than
+    # accidentally launching several hours of processing.
+    if args.stage is None and args.method is None:
 
-        print(f"Recordings: {len(inventory)}")
-        print(f"Sampling frequencies: {inventory['Sampling_frequency_Hz'].unique()}")
-        print(f"MEG channels: {inventory['MEG_channels'].unique()}")
-        print(f"Total duration: {inventory['Duration_s'].sum() / 60:.2f} min")
+        parser.print_help()
+        return
 
-    selected = recordings[1:2] if TEST_MODE else recordings
+    if args.stage is not None and args.method is not None:
 
-    print(f"\nSelected {len(selected)} recording(s).")
+        parser.error(
+            "Use either --stage or --method, not both."
+        )
 
-    for path in selected:
+    start = perf_counter()
 
-        recording_id = path.stem.split("_")[0].replace("sub-mns", "")
+    # Run only the four denoising methods.
+    if args.method == "all" or args.stage == "denoising":
 
-        # Stage 2: Preprocessing.
-        if RUN_PREPROCESSING:
+        stages = [
+            "interpolation",
+            "zapline",
+            "zapline_plus",
+            "zapline_cleanline"
+        ]
 
-            processed = preprocess_recording(
-                path,
-                PREPROCESSING_DIR,
-                z_threshold=QC_Z_THRESHOLD,
-                manual_bads=MANUAL_BAD_CHANNELS.get(recording_id, [])
+    # Reproduce the complete project, including all
+    # supplementary experiments, from the original dataset.
+    elif args.stage == "all":
+
+        # Do not silently mix existing denoising results with
+        # newly generated preprocessing results.
+        if RESULTS_DIR.exists() and any(RESULTS_DIR.iterdir()):
+
+            parser.error(
+                "The results directory is not empty. "
+                "Move it to a backup location before running "
+                "the complete pipeline, or select an individual stage."
             )
 
-        else:
+        stages = PIPELINE_ORDER
 
-            processed = (
-                PREPROCESSING_DIR / path.stem
-                / f"{path.stem}_hfc_raw.fif"
-            )
+    elif args.method is not None:
 
-            if not processed.exists():
+        stages = [args.method]
 
-                raise FileNotFoundError(
-                    f"{processed}\nEnable RUN_PREPROCESSING first."
-                )
+    else:
 
-        verify_qc(path, recording_id)
+        stages = [args.stage]
 
-        # Stage 3: Noise characterisation.
-        if RUN_NOISE_CHARACTERISATION:
+    for stage in stages:
 
-            characterise_noise(
-                path,
-                processed,
-                NOISE_DIR
-            )
+        run_stage(stage)
 
-        # Stage 4A: Spectrum interpolation.
-        if RUN_SPECTRUM_INTERPOLATION:
+    print("\n" + "=" * 70)
+    print("REQUESTED PROCESSING COMPLETED")
+    print("=" * 70)
 
-            run_spectrum_interpolation(
-                processed,
-                INTERPOLATION_DIR,
-                targets=TARGET_FREQUENCIES
-            )
+    print(
+        f"Total runtime: "
+        f"{(perf_counter() - start) / 60:.2f} minutes"
+    )
 
-        # Stage 4B: ZapLine.
-        if RUN_ZAPLINE:
-
-            run_zapline(
-                processed,
-                ZAPLINE_DIR,
-                targets=TARGET_FREQUENCIES
-            )
-
-        # Stage 4C: ZapLine-plus.
-        if RUN_ZAPLINE_PLUS:
-
-            run_zapline_plus(
-                processed,
-                ZAPLINE_PLUS_DIR,
-                targets=TARGET_FREQUENCIES
-            )
-
-        # Stage 4D: ZapLine followed by CleanLine.
-
-        # Stage 5: Comparative evaluation.
-
-    if RUN_NOISE_CHARACTERISATION and len(selected) > 1:
-
-        summarise_dataset(selected, NOISE_DIR)
-
-    print("\n" + "=" * 60)
-    print("PIPELINE COMPLETED")
-    print(f"Recordings completed: {len(selected)}")
-    print(f"Runtime: {time.perf_counter() - start:.2f} seconds")
-    print("=" * 60)
+    print(f"Results directory: {RESULTS_DIR}")
 
 
 if __name__ == "__main__":
