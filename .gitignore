@@ -1,0 +1,55 @@
+# Original dataset
+/Data/
+/data/
+
+# Generated recordings and analysis results
+/results/
+/results_old/
+
+# Previous versions of the source code
+/src_old/
+
+# Large MEG recordings
+*.fif
+*.fif.gz
+
+# Temporary memory-mapped data
+*.dat
+*.memmap
+*.tmp
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Python-generated files
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints/
+
+# IDE and editor settings
+.vscode/
+.idea/
+*.swp
+
+# Operating system files
+.DS_Store
+._*
+Thumbs.db
+__MACOSX/
+
+# Local archives
+*.zip
+*.tar
+*.tar.gz
+
+# Environment variables and credentials
+.env
+.env.*
